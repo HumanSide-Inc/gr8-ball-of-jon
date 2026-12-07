@@ -1,0 +1,1266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Gr8 Ball of Jon</title>
+<meta name="description" content="Ask Jon anything. Then shake.">
+<meta property="og:title" content="The Gr8 Ball of Jon">
+<meta property="og:description" content="Ask Jon anything. Then shake.">
+<meta name="theme-color" content="#050403">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23111'/%3E%3Ccircle cx='32' cy='30' r='13' fill='%23f1eee6'/%3E%3Ctext x='32' y='36.5' font-family='Arial' font-weight='700' font-size='18' text-anchor='middle' fill='%23111'%3E8%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #050403; --ink: #ead9bc; --dim: rgba(234, 217, 188, .36); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body {
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none;
+  }
+  #scene {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    cursor: grab; outline: none; opacity: 0; transition: opacity 1.8s ease;
+  }
+  #scene.on { opacity: 1; }
+  #scene.grabbing { cursor: grabbing; }
+  .grain {
+    position: fixed; inset: -120px; pointer-events: none;
+    opacity: .14; mix-blend-mode: overlay; background-size: 180px 180px;
+    animation: grain 1s steps(5) infinite;
+  }
+  @keyframes grain {
+    0% { transform: translate(0, 0); } 20% { transform: translate(-37px, 21px); }
+    40% { transform: translate(29px, -44px); } 60% { transform: translate(-18px, -13px); }
+    80% { transform: translate(41px, 33px); } 100% { transform: translate(0, 0); }
+  }
+  .hint {
+    position: fixed; left: 16px; right: 16px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(18px, 4.2vh, 44px));
+    text-align: center; pointer-events: none;
+    transition: opacity 1.4s ease, transform 1.4s ease;
+  }
+  .hint.gone { opacity: 0; transform: translateY(6px); }
+  .ask {
+    font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500;
+    font-size: clamp(18px, 2.3vw, 24px); letter-spacing: .01em; color: var(--ink); opacity: .8;
+    text-shadow: 0 1px 14px rgba(0, 0, 0, .95);
+  }
+  .how {
+    margin-top: 8px; font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 500;
+    font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: var(--dim);
+  }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .nogl {
+    position: fixed; inset: 0; display: none; place-items: center; padding: 24px; text-align: center;
+    font-family: "Cormorant Garamond", Georgia, serif; font-size: 22px; color: var(--ink);
+  }
+  @media (prefers-reduced-motion: reduce) { .grain { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="The Gr8 Ball of Jon. Press space, click or tap to shake."></canvas>
+<div class="grain" aria-hidden="true"></div>
+<div class="hint" id="hint">
+  <div class="ask">Ask Jon anything. Then shake.</div>
+  <div class="how" id="how">Click · drag · or press space</div>
+</div>
+<div class="sr" aria-live="polite" id="live"></div>
+<div class="nogl" id="nogl"></div>
+<noscript><div class="nogl" style="display:grid">The Gr8 Ball of Jon needs JavaScript.</div></noscript>
+
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ───────────────────────────  The Jon-isms  ───────────────────────────
+   Edit freely. "\n" forces a line break on the die.
+   action: 'nod' makes the whole ball pause and nod, twice.              */
+const JONISMS = [
+  { text: 'No Filter Friday' },
+  { text: 'Road Cow Life' },
+  { text: 'Pause\nand nod.\nPause\nand nod.', action: 'nod' },
+  { text: 'Proverbial fist to the sky' },
+  { text: 'Sugary' },
+  { text: 'Let’s play' },
+  { text: 'New prompts' },
+  { text: 'Outlook:\nNo Legroom' },
+  { text: 'Ask again\nafter the\nlayover' },
+];
+
+/* ─────────────────────────────  setup  ───────────────────────────── */
+const $ = (id) => document.getElementById(id);
+const canvas = $('scene');
+const coarse = matchMedia('(pointer: coarse)').matches;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (coarse) $('how').textContent = 'Tap · drag · or shake your phone';
+
+const FONT = '"Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif';
+await Promise.race([
+  Promise.all([
+    document.fonts.load('600 64px "Barlow Condensed"'),
+    document.fonts.load('500 64px "Barlow Condensed"'),
+  ]).catch(() => {}),
+  new Promise((r) => setTimeout(r, 2500)),
+]);
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  const n = $('nogl');
+  n.style.display = 'grid';
+  n.textContent = 'This needs WebGL. Try another browser.';
+  throw err;
+}
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+renderer.setPixelRatio(dpr);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.autoClear = false;
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+const R = 1;
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+const TH_CAP = 22 * DEG;     // the printed white circle, measured from the top pole
+const TH_HOLE = 23 * DEG;    // window bezel edge, measured from the bottom pole
+const TH_RING = 36 * DEG;    // molded lettering ring around the window
+const X = new THREE.Vector3(1, 0, 0);
+const CAM_ELEV = 7 * DEG;
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+const rand = (a, b) => a + Math.random() * (b - a);
+const wrapTurn = (a) => ((a % TAU) + TAU) % TAU;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
+
+/* ─────────────────────  the room the ball reflects  ─────────────────────
+   Never seen directly. It only exists in the reflections: one hot lamp
+   overhead, a pool of light on felt below, a few dim lamps far away.   */
+function radialTexture(stops, size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  stops.forEach(([o, col]) => gr.addColorStop(o, col));
+  g.fillStyle = gr;
+  g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const LAMP = new THREE.Vector3(0, 6.2, 1.3);
+
+function buildEnvironment() {
+  const env = new THREE.Scene();
+  env.background = new THREE.Color().setRGB(0.0035, 0.0026, 0.002);
+  const warm = [1.0, 0.78, 0.52];
+  const lin = (rgb, k) => new THREE.Color().setRGB(rgb[0] * k, rgb[1] * k, rgb[2] * k);
+
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.75, 48),
+    new THREE.MeshBasicMaterial({ color: lin(warm, 22), side: THREE.DoubleSide }));
+  bulb.position.copy(LAMP);
+  bulb.rotation.x = Math.PI / 2;
+
+  const shade = new THREE.Mesh(new THREE.RingGeometry(0.75, 2.2, 64),
+    new THREE.MeshBasicMaterial({
+      color: lin([1.0, 0.72, 0.42], 3.4), side: THREE.DoubleSide,
+      map: radialTexture([[0, '#fff'], [0.38, '#fff'], [0.7, '#444'], [1, '#000']]),
+    }));
+  shade.position.copy(LAMP).add(new THREE.Vector3(0, 0.05, 0));
+  shade.rotation.x = Math.PI / 2;
+
+  const felt = new THREE.Mesh(new THREE.CircleGeometry(9, 64),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(0.06, 0.13, 0.075), side: THREE.DoubleSide,
+      map: radialTexture([[0, '#fff'], [0.3, '#888'], [1, '#000']]),
+    }));
+  felt.position.set(0, -3.2, 0.6);
+  felt.rotation.x = -Math.PI / 2;
+
+  const haze = new THREE.Mesh(new THREE.PlaneGeometry(26, 18),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.05, 0.032, 0.018), map: radialTexture([[0, '#fff'], [1, '#000']]) }));
+  haze.position.set(0, 1, -9);
+
+  env.add(bulb, shade, felt, haze);
+  const dot = (x, y, z, r, k, rgb = warm) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshBasicMaterial({ color: lin(rgb, k) }));
+    m.position.set(x, y, z);
+    env.add(m);
+  };
+  dot(-9, 1.4, -4, 0.6, 0.22);
+  dot(10, 0.6, -2, 0.5, 0.16);
+  dot(-4.5, 2.2, 10, 0.4, 0.3);
+  dot(6, -0.4, 9, 0.45, 0.3, [0.95, 0.25, 0.18]);   // a dim red exit sign somewhere behind you
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const rt = pmrem.fromScene(env, 0, 0.1, 50);
+  pmrem.dispose();
+  return rt.texture;
+}
+scene.environment = buildEnvironment();
+
+
+/* ─────────────────────────────  the ball  ─────────────────────────────
+   Modelled with the poles on Y (the 8 on top, the window underneath),
+   then laid on its side so the 8 faces the camera.                      */
+const ball = new THREE.Group();
+scene.add(ball);
+const model = new THREE.Group();
+model.rotation.x = Math.PI / 2;
+ball.add(model);
+
+const SHELL = {
+  color: 0x0b0b0c, roughness: 0.34, metalness: 0,
+  clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 0.55, envMapIntensity: 1,
+};
+
+function planarUV(geo, rho, flipV) {
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    uv.setXY(i, 0.5 + p.getX(i) / (2 * rho), 0.5 + (flipV ? -1 : 1) * p.getZ(i) / (2 * rho));
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function makeEightTexture() {
+  const S = 1024, c = S / 2;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  const rc = c;   // the cap mesh is exactly the circle
+  g.fillStyle = '#f1eee6';
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#0c0c0d';
+  g.lineWidth = rc * 0.16;
+  g.beginPath(); g.ellipse(c, c - rc * 0.262, rc * 0.25, rc * 0.222, 0, 0, TAU); g.stroke();
+  g.beginPath(); g.ellipse(c, c + rc * 0.236, rc * 0.305, rc * 0.27, 0, 0, TAU); g.stroke();
+  // a little print grain so it doesn't read as CG-perfect
+  const img = g.getImageData(0, 0, S, S), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] > 60) { const n = (Math.random() - 0.5) * 9; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = maxAniso;
+  return t;
+}
+
+function boxBlur(a, S, r) {
+  const tmp = new Float32Array(a.length), out = new Float32Array(a.length), n = 2 * r + 1;
+  for (let y = 0; y < S; y++) {
+    let s = 0;
+    for (let x = -r; x <= r; x++) s += a[y * S + clamp(x, 0, S - 1)];
+    for (let x = 0; x < S; x++) {
+      tmp[y * S + x] = s / n;
+      s += a[y * S + Math.min(S - 1, x + r + 1)] - a[y * S + Math.max(0, x - r)];
+    }
+  }
+  for (let x = 0; x < S; x++) {
+    let s = 0;
+    for (let y = -r; y <= r; y++) s += tmp[clamp(y, 0, S - 1) * S + x];
+    for (let y = 0; y < S; y++) {
+      out[y * S + x] = s / n;
+      s += tmp[Math.min(S - 1, y + r + 1) * S + x] - tmp[Math.max(0, y - r) * S + x];
+    }
+  }
+  return out;
+}
+
+// Molded lettering around the window, as a normal map: it only shows when it catches the light.
+function makeRingNormal() {
+  const S = 1024, c = S / 2;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, S, S);
+  const pIn = (Math.sin(TH_HOLE) / Math.sin(TH_RING)) * c;
+  const mid = pIn + (c - pIn) * 0.5;
+  const fs = (c - pIn) * 0.24;
+  g.font = `500 ${fs}px ${FONT}`;
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const arc = (text, bottom) => {
+    const chars = [...text], track = fs * 0.32;
+    const ws = chars.map((ch) => g.measureText(ch).width + track);
+    const span = ws.reduce((a, b) => a + b, 0) / mid;
+    let a = bottom ? Math.PI / 2 + span / 2 : -Math.PI / 2 - span / 2;
+    chars.forEach((ch, i) => {
+      const step = ws[i] / mid;
+      const ang = bottom ? a - step / 2 : a + step / 2;
+      g.save();
+      g.translate(c + Math.cos(ang) * mid, c + Math.sin(ang) * mid);
+      g.rotate(bottom ? ang - Math.PI / 2 : ang + Math.PI / 2);
+      g.fillText(ch, 0, 0);
+      g.restore();
+      a = bottom ? a - step : a + step;
+    });
+  };
+  arc('THE GR8 BALL OF JON', false);
+  arc('HUMANSIDE • HOLIDAY 2026', true);
+
+  const src = g.getImageData(0, 0, S, S).data;
+  let h = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) h[i] = src[i * 4] / 255;
+  h = boxBlur(boxBlur(h, S, 2), S, 2);
+  const out = g.createImageData(S, S), o = out.data, k = 3.2;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      let nx = -(h[x < S - 1 ? i + 1 : i] - h[x > 0 ? i - 1 : i]) * k;
+      let ny = (h[y < S - 1 ? i + S : i] - h[y > 0 ? i - S : i]) * k;
+      let nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      nx /= l; ny /= l; nz /= l;
+      o[i * 4] = (nx * 0.5 + 0.5) * 255;
+      o[i * 4 + 1] = (ny * 0.5 + 0.5) * 255;
+      o[i * 4 + 2] = (nz * 0.5 + 0.5) * 255;
+      o[i * 4 + 3] = 255;
+    }
+  }
+  g.putImageData(out, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.anisotropy = maxAniso;
+  return t;
+}
+
+const shellMat = new THREE.MeshPhysicalMaterial(SHELL);
+const body = new THREE.Mesh(
+  new THREE.SphereGeometry(R, 192, 128, 0, TAU, TH_CAP, Math.PI - TH_CAP - TH_RING), shellMat);
+
+const cap = new THREE.Mesh(
+  planarUV(new THREE.SphereGeometry(R, 192, 36, 0, TAU, 0, TH_CAP), R * Math.sin(TH_CAP), true),
+  new THREE.MeshPhysicalMaterial({ ...SHELL, color: 0xffffff, map: makeEightTexture(), specularIntensity: 0 }));
+// The black shell only needs the lamp's reflection. The white print also needs its light, and both
+// three.js's lamp lights and the reflected lamp leave a hard terminator line across the 8, so the
+// print is lit by a soft overhead key of its own: bright on top, fading gently into shadow below.
+const capKeyDir = { value: new THREE.Vector3(0, 1, 0) };
+cap.material.onBeforeCompile = (shader) => {
+  shader.uniforms.uKeyDir = capKeyDir;
+  shader.fragmentShader = 'uniform vec3 uKeyDir;\n' + shader.fragmentShader.replace('#include <lights_fragment_maps>',
+    THREE.ShaderChunk.lights_fragment_maps.replace(
+      'iblIrradiance += getIBLIrradiance( geometryNormal );',
+      `float keyW = smoothstep( -0.45, 0.85, dot( geometryNormal, uKeyDir ) );
+       iblIrradiance += vec3( 0.03, 0.024, 0.018 ) + vec3( 1.0, 0.80, 0.58 ) * 2.7 * keyW * keyW;`));
+};
+
+const ringTex = makeRingNormal();
+const ring = new THREE.Mesh(
+  planarUV(new THREE.SphereGeometry(R, 192, 32, 0, TAU, Math.PI - TH_RING, TH_RING - TH_HOLE), R * Math.sin(TH_RING), false),
+  new THREE.MeshPhysicalMaterial({
+    ...SHELL, normalMap: ringTex, clearcoatNormalMap: ringTex,
+    normalScale: new THREE.Vector2(0.25, 0.25), clearcoatNormalScale: new THREE.Vector2(0.22, 0.22),
+  }));
+
+// The bezel: a rounded lip rolling down into the recess, to the flat window.
+const r1 = R * Math.sin(TH_HOLE), h1 = R * Math.cos(TH_HOLE);
+const RW = r1 * 0.84, HW = h1 - 0.07;
+function cubic(a, b, c, d, t) {
+  const s = 1 - t;
+  return new THREE.Vector2(
+    s * s * s * a.x + 3 * s * s * t * b.x + 3 * s * t * t * c.x + t * t * t * d.x,
+    s * s * s * a.y + 3 * s * s * t * b.y + 3 * s * t * t * c.y + t * t * t * d.y);
+}
+const prof = [new THREE.Vector2(RW * 0.985, -(HW - 0.06))];
+{
+  const A = new THREE.Vector2(RW, -HW), B = new THREE.Vector2(r1, -h1);
+  const tA = new THREE.Vector2(0.55, -1).normalize();
+  const tB = new THREE.Vector2(Math.cos(TH_HOLE), Math.sin(TH_HOLE));
+  const P1 = A.clone().addScaledVector(tA, 0.04), P2 = B.clone().addScaledVector(tB, -0.032);
+  for (let i = 0; i <= 32; i++) prof.push(cubic(A, P1, P2, B, i / 32));
+}
+const bezel = new THREE.Mesh(new THREE.LatheGeometry(prof, 192), new THREE.MeshPhysicalMaterial(SHELL));
+
+const seam = new THREE.Mesh(new THREE.TorusGeometry(R * 0.9993, 0.0026, 6, 256),
+  new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.6, metalness: 0 }));
+seam.rotation.x = Math.PI / 2;
+
+/* ─────────────────────────────  the die  ─────────────────────────────
+   Painted once per answer onto a canvas: the face pressed to the glass,
+   its neighbours tipping away into the dye, and the raised lettering.   */
+const DIE = 1024;
+const dieCv = document.createElement('canvas');
+dieCv.width = dieCv.height = DIE;
+const dg = dieCv.getContext('2d');
+const dieTex = new THREE.CanvasTexture(dieCv);
+dieTex.premultiplyAlpha = true;
+dieTex.anisotropy = Math.min(8, maxAniso);
+dieTex.minFilter = THREE.LinearMipmapLinearFilter;
+dieTex.generateMipmaps = true;
+
+function roundedTriPath(g, pts, rad) {
+  g.beginPath();
+  const n = pts.length;
+  g.moveTo((pts[n - 1][0] + pts[0][0]) / 2, (pts[n - 1][1] + pts[0][1]) / 2);
+  for (let i = 0; i < n; i++) {
+    const p1 = pts[i], p2 = pts[(i + 1) % n];
+    g.arcTo(p1[0], p1[1], p2[0], p2[1], rad);
+  }
+  g.closePath();
+}
+
+function setFont(g, fs, weight = 600) {
+  g.font = `${weight} ${fs}px ${FONT}`;
+  if ('letterSpacing' in g) g.letterSpacing = `${(fs * 0.03).toFixed(1)}px`;
+}
+
+function layoutText(g, text, L, h, top) {
+  const forcedLines = text.includes('\n') ? text.split('\n').map((s) => s.trim()) : null;
+  const words = text.split(/\s+/).filter(Boolean);
+  const pad = L * 0.07, slant = 2 / Math.sqrt(3);
+  const widthAt = (y) => L * (1 - (y - top) / h) - 2 * pad * slant;
+  const yc = top + h / 3;
+  for (let fs = Math.round(L * 0.17); fs >= Math.round(L * 0.05); fs -= 2) {
+    setFont(g, fs);
+    const lh = fs * 1.0;
+    const counts = forcedLines ? [forcedLines.length] : [1, 2, 3, 4, 5];
+    for (const n of counts) {
+      const y0 = yc - (n * lh) / 2 - fs * 0.04;
+      if (y0 < top + pad) continue;
+      const lines = [];
+      let ok = true;
+      if (forcedLines) {
+        forcedLines.forEach((t, i) => {
+          if (g.measureText(t).width > widthAt(y0 + (i + 1) * lh - fs * 0.15)) ok = false;
+          lines.push({ t, y: y0 + (i + 0.5) * lh });
+        });
+        if (ok) return { fs, lines };
+        continue;
+      }
+      let wi = 0;
+      for (let i = 0; i < n && ok; i++) {
+        const maxW = widthAt(y0 + (i + 1) * lh - fs * 0.15);
+        let line = '';
+        while (wi < words.length) {
+          const next = line ? `${line} ${words[wi]}` : words[wi];
+          if (g.measureText(next).width <= maxW) { line = next; wi++; } else break;
+        }
+        if (!line) ok = false;
+        else lines.push({ t: line, y: y0 + (i + 0.5) * lh });
+      }
+      if (ok && wi === words.length) return { fs, lines };
+    }
+  }
+  const fs = Math.round(L * 0.05);
+  return { fs, lines: words.map((t, i) => ({ t, y: yc + (i - (words.length - 1) / 2) * fs })) };
+}
+
+function drawDie(text) {
+  const S = DIE, c = S / 2, g = dg;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, S, S);
+  g.save();
+  g.beginPath(); g.arc(c, c, c - 4, 0, TAU); g.clip();
+
+  const L = S * 0.7, h = (L * Math.sqrt(3)) / 2;
+  const cy = c - S * 0.035;
+  const top = cy - h / 3, apexY = cy + (2 * h) / 3;
+  const tri = [[c - L / 2, top], [c + L / 2, top], [c, apexY]];
+
+  // the faces around each corner, steepest, deepest
+  for (const V of tri) {
+    let nx = V[0] - c, ny = V[1] - cy;
+    const nl = Math.hypot(nx, ny); nx /= nl; ny /= nl;
+    const ox = V[0] + nx * h * 0.1, oy = V[1] + ny * h * 0.1;
+    const gr = g.createRadialGradient(ox, oy, 0, ox, oy, h * 0.55);
+    gr.addColorStop(0, 'rgba(8, 20, 75, 0.4)');
+    gr.addColorStop(1, 'rgba(4, 10, 35, 0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(ox, oy, h * 0.55, 0, TAU); g.fill();
+  }
+  // the three faces sharing an edge, tipping away at about 42°
+  for (let i = 0; i < 3; i++) {
+    const P = tri[i], Q = tri[(i + 1) % 3];
+    const mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2;
+    let nx = mx - c, ny = my - cy;
+    const nl = Math.hypot(nx, ny); nx /= nl; ny /= nl;
+    const fx = mx + nx * h * 0.745, fy = my + ny * h * 0.745;
+    const gr = g.createLinearGradient(mx, my, fx, fy);
+    gr.addColorStop(0, 'rgba(14, 32, 112, 0.62)');
+    gr.addColorStop(0.45, 'rgba(7, 17, 62, 0.26)');
+    gr.addColorStop(1, 'rgba(4, 10, 35, 0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(P[0], P[1]); g.lineTo(Q[0], Q[1]); g.lineTo(fx, fy); g.closePath(); g.fill();
+  }
+  // seams between faces
+  g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(2, 6, 26, 0.7)';
+  g.lineWidth = L * 0.016;
+  g.beginPath(); g.moveTo(...tri[0]); g.lineTo(...tri[1]); g.lineTo(...tri[2]); g.closePath(); g.stroke();
+
+  // the face against the glass
+  roundedTriPath(g, tri, L * 0.07);
+  const fg = g.createLinearGradient(0, top, 0, apexY);
+  fg.addColorStop(0, '#2e5ff6');
+  fg.addColorStop(0.55, '#2251e6');
+  fg.addColorStop(1, '#1a3fc6');
+  g.fillStyle = fg;
+  g.fill();
+  g.save();
+  g.clip();
+  g.shadowColor = 'rgba(6, 16, 70, 0.9)';
+  g.shadowBlur = L * 0.05;
+  g.strokeStyle = 'rgba(8, 20, 85, 0.75)';
+  g.lineWidth = L * 0.035;
+  roundedTriPath(g, tri, L * 0.07);
+  g.stroke();
+  g.restore();
+
+  // raised lettering
+  const lay = layoutText(g, text.toUpperCase(), L, h, top);
+  setFont(g, lay.fs);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const ln of lay.lines) {
+    g.shadowColor = 'rgba(4, 12, 60, 0.75)';
+    g.shadowBlur = lay.fs * 0.12;
+    g.shadowOffsetY = lay.fs * 0.05;
+    g.fillStyle = 'rgba(8, 20, 90, 0.6)';
+    g.fillText(ln.t, c, ln.y + lay.fs * 0.04);
+    g.shadowColor = 'rgba(200, 215, 255, 0.35)';
+    g.shadowBlur = lay.fs * 0.22;
+    g.shadowOffsetY = 0;
+    g.fillStyle = '#f2f6ff';
+    g.fillText(ln.t, c, ln.y);
+  }
+  g.restore();
+  dieTex.needsUpdate = true;
+}
+
+/* ─────────────────────  the window: dye, die, bubbles  ───────────────────── */
+const NB = 10;
+const windowMat = new THREE.ShaderMaterial({
+  defines: { NB },
+  uniforms: {
+    uDie: { value: dieTex }, uTime: { value: 0 }, uDepth: { value: 1 }, uRot: { value: 0 },
+    uScale: { value: 0.8 }, uOff: { value: new THREE.Vector2() }, uChurn: { value: 0 },
+    uLight: { value: 1 }, uHas: { value: 0 }, uGlow: { value: 1.0 },
+    uBub: { value: Array.from({ length: NB }, () => new THREE.Vector4()) },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D uDie;
+    uniform float uTime, uDepth, uRot, uScale, uChurn, uLight, uHas, uGlow;
+    uniform vec2 uOff;
+    uniform vec4 uBub[NB];
+    varying vec2 vUv;
+
+    float hash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      for (int i = 0; i < 4; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+      return v;
+    }
+
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      float t = uTime;
+
+      // the dye: blue-black, stirred up by shaking
+      vec2 q = p * 1.7 + 0.18 * uChurn * vec2(sin(t * 2.3 + p.y * 3.0), cos(t * 2.1 + p.x * 3.0));
+      float n = fbm(q + vec2(0.13 * t * (0.2 + uChurn), -0.07 * t));
+      float top = smoothstep(-1.1, 1.0, p.y);
+      vec3 liquid = vec3(0.0022, 0.0055, 0.026) + vec3(0.010, 0.026, 0.105) * (0.28 * top + n * (0.3 + 0.85 * uChurn));
+      liquid *= uLight;
+
+      // the die, rising out of the murk: blur and darkness both follow depth
+      float d = clamp(uDepth, 0.0, 1.0);
+      float c = cos(uRot), s = sin(uRot);
+      vec2 uv = (mat2(c, -s, s, c) * (p - uOff)) / uScale * 0.5 + 0.5;
+      float b = d * 5.5, rad = d * 0.05;
+      vec4 die = texture2D(uDie, uv, b);
+      if (d > 0.02) {
+        vec2 o1 = vec2(rad, 0.0), o2 = vec2(0.0, rad), o3 = vec2(rad, rad) * 0.7071, o4 = vec2(rad, -rad) * 0.7071;
+        die += texture2D(uDie, uv + o1, b) + texture2D(uDie, uv - o1, b) + texture2D(uDie, uv + o2, b) + texture2D(uDie, uv - o2, b);
+        die += texture2D(uDie, uv + o3, b) + texture2D(uDie, uv - o3, b) + texture2D(uDie, uv + o4, b) + texture2D(uDie, uv - o4, b);
+        die /= 9.0;
+      }
+      vec3 dc = die.a > 0.0005 ? die.rgb / die.a : vec3(0.0);
+      dc = pow(dc, vec3(2.2)) * uGlow * uLight * mix(0.82, 1.12, top);
+      float vis = pow(1.0 - d, 1.8) * uHas;
+      vec3 col = mix(liquid, dc, clamp(die.a * vis, 0.0, 1.0));
+
+      // bubbles
+      for (int i = 0; i < NB; i++) {
+        vec4 bb = uBub[i];
+        if (bb.w <= 0.001) continue;
+        vec2 bp = (p - bb.xy) / bb.z;
+        float bd = length(bp);
+        float rim = smoothstep(1.0, 0.8, bd) * smoothstep(0.45, 0.95, bd);
+        float spec = smoothstep(0.32, 0.0, length(bp - vec2(-0.32, 0.38)));
+        col += vec3(0.30, 0.46, 0.95) * (rim * 0.10 + spec * 0.55) * bb.w * uLight;
+      }
+
+      // the recess: shaded edge, and the lip's shadow along the top
+      col *= 1.0 - 0.8 * smoothstep(0.70, 1.0, r);
+      col *= 1.0 - 0.35 * smoothstep(0.35, 1.0, p.y) * smoothstep(0.55, 1.0, r);
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+
+const glassMat = new THREE.MeshPhysicalMaterial({
+  color: 0x000000, roughness: 0.04, metalness: 0, specularIntensity: 1, envMapIntensity: 1.4,
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+const winGeo = new THREE.CircleGeometry(RW, 128).rotateX(Math.PI / 2);
+const interior = new THREE.Mesh(winGeo, windowMat);
+interior.position.y = -(HW - 0.006);
+const glass = new THREE.Mesh(winGeo, glassMat);
+glass.position.y = -HW;
+
+model.add(body, cap, ring, bezel, seam, interior, glass);
+
+/* ───────────────────────  the haze and the light cone  ─────────────────────── */
+const bgScene = new THREE.Scene();
+const bgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const bgMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
+    uBall: { value: new THREE.Vector3(0, 0, 1) }, uAgit: { value: 0 },
+  },
+  vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: /* glsl */`
+    uniform vec2 uRes; uniform float uTime; uniform vec3 uBall; uniform float uAgit;
+    float hash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      for (int i = 0; i < 5; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+      return v;
+    }
+    void main() {
+      vec2 fc = gl_FragCoord.xy;
+      float s = min(uRes.x, uRes.y);
+      vec2 p = (fc - 0.5 * uRes) / s;
+      vec2 bc = (uBall.xy - 0.5 * uRes) / s;
+      float br = uBall.z / s;
+      float topY = 0.5 * uRes.y / s;
+
+      // a cone of light from a lamp just above the frame
+      vec2 apex = vec2(0.0, max(topY + 0.22, bc.y + br * 2.2));
+      float k = (apex.y - p.y) / (apex.y - bc.y);
+      float halfW = br * (0.28 + 1.15 * k);
+      float cone = smoothstep(halfW, halfW * 0.45, abs(p.x - apex.x)) * step(0.0, k);
+      cone /= 1.0 + 0.9 * k * k;
+
+      // smoke drifting through it
+      vec2 q = p * 2.4 + vec2(0.0, -uTime * 0.035);
+      float w = fbm(q * 0.6 + vec2(uTime * 0.02, 0.0));
+      float sm = fbm(q + vec2(w * 1.7, -w * 0.8) + uAgit * 0.3);
+      float haze = 0.3 + 1.1 * smoothstep(0.3, 0.85, sm);
+
+      // the ball blocks the light beneath it
+      float under = smoothstep(bc.y + br * 0.1, bc.y - br * 0.5, p.y);
+      float shaft = smoothstep(br * 0.78, br * 1.12, abs(p.x - bc.x));
+      float occl = mix(1.0, 0.18 + 0.82 * shaft, under);
+
+      vec3 warm = vec3(1.0, 0.62, 0.30);
+      vec3 col = warm * cone * haze * occl * 0.115;
+      vec2 gp = (p - apex) * vec2(1.0, 1.8);
+      col += warm * 0.22 * exp(-dot(gp, gp) * 7.0);
+      col += vec3(0.0035, 0.0025, 0.0018);
+      col *= mix(0.4, 1.0, smoothstep(1.35, 0.2, length(p * vec2(0.85, 1.0))));
+      col += (hash(fc + fract(uTime * 13.0) * 97.0) - 0.5) * 0.004;
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      #include <colorspace_fragment>
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: false,
+});
+const bgQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat);
+bgQuad.frustumCulled = false;
+bgScene.add(bgQuad);
+
+/* ─────────────────────────  dust in the beam  ───────────────────────── */
+const DUST = coarse ? 110 : 200;
+const dpos = new Float32Array(DUST * 3), dseed = new Float32Array(DUST);
+for (let i = 0; i < DUST; i++) {
+  let x, y, z;
+  do { x = (Math.random() - 0.5) * 5; y = -2 + Math.random() * 5.5; z = -2.5 + Math.random() * 6; }
+  while (x * x + y * y + z * z < 1.35);
+  dpos.set([x, y, z], i * 3);
+  dseed[i] = Math.random();
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dseed, 1));
+const dustMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uScale: { value: 1 }, uFocus: { value: 7 }, uLamp: { value: LAMP } },
+  vertexShader: /* glsl */`
+    attribute float aSeed;
+    uniform float uTime, uScale, uFocus;
+    uniform vec3 uLamp;
+    varying float vA;
+    void main() {
+      vec3 p = position;
+      float t = uTime * (0.06 + 0.05 * aSeed) + aSeed * 40.0;
+      p += vec3(sin(t * 1.3) * 0.22 + sin(t * 0.53 + 2.0) * 0.18,
+                sin(t * 0.9 + 1.0) * 0.16 + cos(t * 0.41) * 0.2,
+                cos(t * 1.1) * 0.18);
+      // lit only inside the lamp's cone, and not in the ball's shadow
+      vec3 ax = normalize(-uLamp);
+      vec3 v = p - uLamp;
+      float al = dot(v, ax);
+      float rad = al * 0.32;
+      float lit = smoothstep(rad, rad * 0.45, length(v - ax * al)) * step(0.0, al);
+      vec3 dir = normalize(v);
+      float tc = dot(-uLamp, dir);
+      if (tc > 0.0 && tc < length(v)) lit *= smoothstep(0.92, 1.12, length(uLamp + dir * tc));
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float blur = abs(-mv.z - uFocus);
+      gl_PointSize = uScale * (1.6 + 1.9 * blur * blur + 1.2 * aSeed);
+      vA = lit * (0.65 + 0.35 * sin(uTime * (0.7 + aSeed) + aSeed * 50.0)) / (1.0 + blur * blur * 0.9) * 0.85;
+    }`,
+  fragmentShader: /* glsl */`
+    varying float vA;
+    void main() {
+      float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+      gl_FragColor = vec4(vec3(1.0, 0.82, 0.6) * a * vA, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+scene.add(new THREE.Points(dustGeo, dustMat));
+
+// film grain over everything
+{
+  const c = document.createElement('canvas');
+  c.width = c.height = 180;
+  const g = c.getContext('2d');
+  const im = g.createImageData(180, 180);
+  for (let i = 0; i < im.data.length; i += 4) {
+    const v = Math.random() * 255;
+    im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
+    im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  document.querySelector('.grain').style.backgroundImage = `url(${c.toDataURL()})`;
+}
+
+/* ─────────────────────────────  motion  ───────────────────────────── */
+let time = 0;
+const tweens = new Set();
+function tween(dur, fn, ease = (x) => x) {
+  return new Promise((res) => tweens.add({ t0: time, dur, fn, ease, res }));
+}
+const wait = (s) => tween(s, () => {});
+function stepTweens() {
+  for (const tw of tweens) {
+    const u = Math.min(1, (time - tw.t0) / tw.dur);
+    try { tw.fn(tw.ease(u), u); } catch (err) { console.error(err); tweens.delete(tw); tw.res(); continue; }
+    if (u >= 1) { tweens.delete(tw); tw.res(); }
+  }
+}
+
+const shakePos = new THREE.Vector3(), shakeRot = new THREE.Vector3();
+const actPos = new THREE.Vector3(), actRot = new THREE.Vector3();
+let turn = 0, turnTwist = 0, turnLift = 0;
+let face = 'eight';
+let busy = false;
+const spr = { x: 0, y: 0, vx: 0, vy: 0 }, dragT = { x: 0, y: 0 };
+let churn = 0, churnTarget = 0.03;
+const die = { d: 1, rot: 0, ox: 0, oy: 0, s: 0.8, has: false };
+
+const qEight = new THREE.Quaternion().setFromAxisAngle(X, -(CAM_ELEV + 4 * DEG));
+const qWorld = new THREE.Quaternion(), qTurn = new THREE.Quaternion(), eul = new THREE.Euler();
+
+function composeBall() {
+  const idle = reduceMotion ? 0.4 : 1;
+  eul.set(
+    shakeRot.x + actRot.x + idle * 0.022 * Math.sin(time * 0.41 + 1) - spr.y * 0.22 - spr.vy * 0.035,
+    shakeRot.y + turnTwist + idle * (0.045 * Math.sin(time * 0.31) + 0.02 * Math.sin(time * 0.73)) + spr.x * 0.22 + spr.vx * 0.035,
+    shakeRot.z + idle * 0.018 * Math.sin(time * 0.27 + 2) - spr.vx * 0.06,
+    'XYZ');
+  qWorld.setFromEuler(eul);
+  qTurn.setFromAxisAngle(X, turn);
+  ball.quaternion.copy(qWorld).multiply(qEight).multiply(qTurn);
+  ball.position.set(
+    shakePos.x + spr.x + actPos.x,
+    shakePos.y + spr.y + actPos.y + turnLift + idle * 0.015 * Math.sin(time * 0.8),
+    shakePos.z);
+}
+
+function stepSpring(dt) {
+  const k = 70, c = 9, n = 3, h = dt / n;
+  for (let i = 0; i < n; i++) {
+    spr.vx += (-k * (spr.x - dragT.x) - c * spr.vx) * h;
+    spr.vy += (-k * (spr.y - dragT.y) - c * spr.vy) * h;
+    spr.x += spr.vx * h;
+    spr.y += spr.vy * h;
+  }
+}
+
+function buzz(pattern) {
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* not supported */ }
+}
+function pulses(f, dur) {
+  const p = [], per = 1000 / f;
+  for (let t = 0; t < dur * 800; t += per) p.push(16, Math.max(10, Math.round(per - 16)));
+  return p;
+}
+
+/* Five ways to shake it, never the same one twice in a row,
+   and every one re-rolled in speed, size and direction.        */
+const VARIANTS = [
+  { name: 'rattle', w: 1 }, { name: 'swirl', w: 1 }, { name: 'pump', w: 1 },
+  { name: 'twist', w: 1 }, { name: 'toss', w: 0.8 },
+];
+let lastVariant = '';
+function pickVariant() {
+  const pool = VARIANTS.filter((v) => v.name !== lastVariant);
+  let r = Math.random() * pool.reduce((s, v) => s + v.w, 0);
+  for (const v of pool) { r -= v.w; if (r <= 0) return (lastVariant = v.name); }
+  return (lastVariant = pool[0].name);
+}
+
+function runShake(name) {
+  const A = (reduceMotion ? 0.35 : 1) * rand(0.85, 1.15);
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  const ph = rand(0, TAU);
+  let dur, fn, flips = false;
+  if (name === 'rattle') {
+    const f = rand(4.3, 5.4); dur = rand(0.95, 1.2);
+    fn = (t, E) => {
+      const w = TAU * f * t;
+      shakePos.set(dir * 0.17 * A * Math.sin(w) * E, 0.035 * A * Math.sin(2 * w + ph) * E, 0);
+      shakeRot.set(0.05 * A * Math.sin(2 * w + ph) * E, dir * 0.15 * A * Math.sin(w - 0.5) * E, -dir * 0.2 * A * Math.sin(w - 0.8) * E);
+    };
+    buzz(pulses(f, dur));
+  } else if (name === 'swirl') {
+    const f = rand(1.8, 2.4); dur = rand(1.15, 1.45);
+    fn = (t, E) => {
+      const w = dir * TAU * f * t + ph;
+      shakePos.set(0.15 * A * Math.cos(w) * E, 0.11 * A * Math.sin(w) * E, 0.04 * A * Math.sin(0.5 * w) * E);
+      shakeRot.set(-0.2 * A * Math.sin(w - 0.6) * E, 0.22 * A * Math.cos(w - 0.6) * E, 0.07 * A * Math.sin(w) * E);
+    };
+    buzz(pulses(f * 2, dur));
+  } else if (name === 'pump') {
+    const f = rand(3.2, 4.1); dur = rand(0.9, 1.15);
+    fn = (t, E) => {
+      const w = TAU * f * t;
+      shakePos.set(0.025 * A * Math.sin(0.5 * w + ph) * E, 0.16 * A * Math.sin(w) * E, 0.04 * A * Math.cos(w) * E);
+      shakeRot.set(0.26 * A * Math.sin(w - 0.8) * E, 0.05 * A * Math.sin(0.5 * w + ph) * E, dir * 0.05 * A * Math.sin(0.5 * w) * E);
+    };
+    buzz(pulses(f, dur));
+  } else if (name === 'twist') {
+    const f = rand(2.5, 3.2); dur = rand(1.0, 1.25);
+    fn = (t, E) => {
+      const w = TAU * f * t;
+      shakePos.set(0.05 * A * Math.sin(2 * w + ph) * E, 0.03 * A * Math.sin(w + ph) * E, 0);
+      shakeRot.set(0.06 * A * Math.sin(w + 1) * E, dir * 0.24 * A * Math.sin(w + 0.9) * E, dir * 0.55 * A * Math.sin(w) * E);
+    };
+    buzz(pulses(f, dur));
+  } else {
+    // toss: flick it up, let it turn all the way over, catch it
+    flips = true; dur = rand(1.25, 1.5);
+    const t0 = turn, spin = face === 'eight' ? 3 * Math.PI : TAU, twist = rand(-0.35, 0.35);
+    fn = (t, E, u) => {
+      turn = t0 + spin * easeInOutCubic(clamp((u - 0.06) / 0.78, 0, 1));
+      const air = Math.sin(Math.PI * clamp(u / 0.86, 0, 1));
+      const dip = Math.sin(Math.PI * clamp((u - 0.84) / 0.16, 0, 1));
+      shakePos.set(dir * 0.04 * A * Math.sin(Math.PI * u), 0.24 * A * air - 0.06 * dip, 0.18 * air);
+      shakeRot.set(0, twist * Math.sin(Math.PI * u), dir * 0.1 * Math.sin(Math.PI * u));
+    };
+    buzz([20]);
+  }
+  return tween(dur, (_, u) => {
+    const t = u * dur;
+    const E = name === 'toss' ? 1 : Math.min(1, u / 0.07) * (1 - smooth(0.55, 1, u));
+    fn(t, E, u);
+    if (name !== 'toss') {
+      shakeRot.x += 0.012 * E * Math.sin(t * 31 + ph);
+      shakeRot.z += 0.012 * E * Math.sin(t * 27 + 1.3 * ph);
+    }
+  }).then(() => {
+    shakePos.set(0, 0, 0);
+    shakeRot.set(0, 0, 0);
+    if (flips) { turn = wrapTurn(turn); face = 'window'; buzz([25]); }
+    spr.vx += rand(-1, 1) * 0.9 * A;
+    spr.vy += rand(-0.6, 0.6) * A;
+    return flips;
+  });
+}
+
+function turnTo(target, dur) {
+  const t0 = turn, tw = rand(-0.45, 0.45);
+  return tween(dur, (e, u) => {
+    turn = t0 + (target - t0) * e;
+    turnTwist = tw * Math.sin(Math.PI * u);
+    turnLift = 0.07 * Math.sin(Math.PI * u);
+  }, easeInOutCubic).then(() => { turn = wrapTurn(turn); turnTwist = 0; turnLift = 0; });
+}
+
+let sinking = null;
+function sinkDie() {
+  if (!die.has || die.d >= 0.999) return Promise.resolve();
+  if (sinking) return sinking;
+  const d0 = die.d, r0 = die.rot, x0 = die.ox, y0 = die.oy, s0 = die.s;
+  const dr = rand(-0.9, 0.9), dx = rand(-0.2, 0.2), dy = rand(-0.25, -0.05);
+  sinking = tween(0.5, (_, u) => {
+    const e = u * u;
+    die.d = d0 + (1 - d0) * e;
+    die.rot = r0 + dr * e;
+    die.ox = x0 + dx * e;
+    die.oy = y0 + dy * e;
+    die.s = s0 - 0.18 * e;
+  }).then(() => { die.d = 1; sinking = null; });
+  return sinking;
+}
+
+function riseDie() {
+  const fr = rand(-0.13, 0.13);
+  const sr = fr + (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1.5);
+  const a0 = rand(0, TAU), r0 = rand(0.16, 0.34);
+  const sx = Math.cos(a0) * r0, sy = Math.sin(a0) * r0;
+  const a1 = rand(0, TAU), r1 = rand(0, 0.05);
+  const fx = Math.cos(a1) * r1, fy = Math.sin(a1) * r1 + 0.01;
+  const dur = rand(1.9, 2.7), wob = rand(0.05, 0.12), wf = rand(5, 9), bendK = rand(-0.3, 0.3);
+  Object.assign(die, { d: 1, rot: sr, ox: sx, oy: sy, s: 0.8 });
+  return tween(dur, (_, u) => {
+    const k = easeOutCubic(u);
+    die.d = Math.pow(1 - u, 1.6) + 0.03 * Math.sin(Math.PI * clamp((u - 0.8) / 0.2, 0, 1));
+    die.rot = sr + (fr - sr) * k + wob * Math.sin(u * wf) * (1 - u);
+    const bend = bendK * Math.sin(Math.PI * k);
+    die.ox = sx + (fx - sx) * k - sy * bend;
+    die.oy = sy + (fy - sy) * k + sx * bend;
+    die.s = 0.8 + 0.2 * easeOutCubic(u);
+  });
+}
+
+async function nod() {
+  for (let i = 0; i < 2; i++) {
+    await wait(i === 0 ? 0.8 : 0.55);   // the pause
+    await tween(0.75, (_, u) => {        // the nod
+      const k = u < 0.32 ? easeOutCubic(u / 0.32) : 1 - easeInOutCubic((u - 0.32) / 0.68);
+      actRot.x = 0.2 * k;
+      actPos.y = -0.035 * k;
+    });
+  }
+  actRot.set(0, 0, 0);
+  actPos.set(0, 0, 0);
+}
+
+/* ─────────────────────────────  answers  ─────────────────────────────
+   A shuffled deck: every Jon-ism comes up once before any repeats.      */
+let deck = [], lastIdx = -1, forced = null;
+function nextAnswer() {
+  let i;
+  if (forced != null) {
+    i = forced; forced = null;
+    deck = deck.filter((j) => j !== i);
+  } else {
+    if (!deck.length) {
+      deck = [...JONISMS.keys()];
+      for (let j = deck.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [deck[j], deck[k]] = [deck[k], deck[j]]; }
+      if (deck.length > 1 && deck[deck.length - 1] === lastIdx) [deck[0], deck[deck.length - 1]] = [deck[deck.length - 1], deck[0]];
+    }
+    i = deck.pop();
+  }
+  lastIdx = i;
+  return JONISMS[i];
+}
+
+const hint = $('hint');
+let hintGone = false;
+function hideHint() { if (!hintGone) { hintGone = true; hint.classList.add('gone'); } }
+
+async function ask(source) {
+  if (busy) return;
+  busy = true;
+  try { await reveal(source); } catch (err) { console.error(err); }
+  finally { busy = false; }
+}
+
+async function reveal(source) {
+  hideHint();
+  const ans = nextAnswer();
+  churnTarget = 1;
+  const sunk = sinkDie();
+  let flipped = false;
+  if (source === 'tap' || source === 'key') flipped = await runShake(pickVariant());
+  else await wait(0.25);
+  await sunk;
+  drawDie(ans.text);
+  die.has = true;
+  churnTarget = 0.12;
+  if (face === 'eight' && !flipped) {
+    const turning = turnTo(turn + Math.PI, 0.9);
+    await wait(0.5);
+    const rising = riseDie();
+    await turning;
+    face = 'window';
+    await rising;
+  } else {
+    face = 'window';
+    await riseDie();
+  }
+  churnTarget = 0.03;
+  $('live').textContent = ans.text.replace(/\n/g, ' ');
+  if (ans.action === 'nod') await nod();
+}
+
+async function turnBack() {
+  if (busy || face !== 'window') return;
+  busy = true;
+  try {
+    await sinkDie();
+    await turnTo(turn + Math.PI, 0.9);
+    face = 'eight';
+  } finally { busy = false; }
+}
+
+/* ─────────────────────────────  input  ───────────────────────────── */
+function worldPerPx() {
+  const d = camera.position.distanceTo(ball.position);
+  return (2 * d * Math.tan((camera.fov * DEG) / 2)) / innerHeight;
+}
+
+let userShaking = false;
+function beginUserShake() {
+  userShaking = true;
+  hideHint();
+  churnTarget = 1;
+  sinkDie();
+  buzz([12, 40, 12]);
+}
+
+let ptr = null;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.focus({ preventScroll: true });
+  const now = performance.now();
+  ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, t0: now, lt: now, vx: 0, vy: 0, revs: [], moved: 0, shaken: false };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  canvas.classList.add('grabbing');
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const now = performance.now(), dt = Math.max(1, now - ptr.lt) / 1000;
+  const vx = (e.clientX - ptr.lx) / dt, vy = (e.clientY - ptr.ly) / dt;
+  const thr = Math.min(innerWidth, innerHeight) * 1.2;   // px/s that counts as a real shake
+  if ((Math.sign(vx) !== Math.sign(ptr.vx) && Math.abs(ptr.vx) > thr) ||
+      (Math.sign(vy) !== Math.sign(ptr.vy) && Math.abs(ptr.vy) > thr)) ptr.revs.push(now);
+  ptr.revs = ptr.revs.filter((t) => now - t < 1200);
+  ptr.vx = ptr.vx * 0.5 + vx * 0.5;
+  ptr.vy = ptr.vy * 0.5 + vy * 0.5;
+  ptr.lx = e.clientX; ptr.ly = e.clientY; ptr.lt = now;
+  ptr.moved = Math.max(ptr.moved, Math.hypot(e.clientX - ptr.x0, e.clientY - ptr.y0));
+  // the ball follows your hand, on a spring, and won't go far
+  const wpp = worldPerPx();
+  let tx = (e.clientX - ptr.x0) * wpp, ty = -(e.clientY - ptr.y0) * wpp;
+  const len = Math.hypot(tx, ty), lim = 0.55;
+  if (len > 0) { const k = (lim * Math.tanh(len / lim)) / len; tx *= k; ty *= k; }
+  dragT.x = tx; dragT.y = ty;
+  if (!ptr.shaken && !busy && ptr.revs.length >= 3) { ptr.shaken = true; beginUserShake(); }
+});
+function releasePointer(e, cancelled) {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const p = ptr;
+  ptr = null;
+  dragT.x = dragT.y = 0;
+  canvas.classList.remove('grabbing');
+  if (p.shaken) { userShaking = false; ask('hand'); }
+  else if (!cancelled && p.moved < 10 && performance.now() - p.t0 < 450) ask('tap');
+}
+canvas.addEventListener('pointerup', (e) => releasePointer(e, false));
+canvas.addEventListener('pointercancel', (e) => releasePointer(e, true));
+
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); ask('key'); }
+  else if (/^Digit[1-9]$/.test(e.code)) {           // facilitator: queue a specific Jon-ism
+    const i = Number(e.code.slice(5)) - 1;
+    if (i < JONISMS.length) forced = i;
+  } else if (e.key === 'r' || e.key === 'R' || e.key === 'Escape') turnBack();
+});
+
+// Shake the actual phone. iOS asks permission, and only from a tap.
+let peaks = [], lastPeak = 0;
+const grav = { x: 0, y: 0, init: false };
+function onMotion(e) {
+  let ax, ay;
+  const a = e.acceleration;
+  if (a && a.x != null) { ax = a.x; ay = a.y; }
+  else {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x == null) return;
+    if (!grav.init) { grav.x = g.x; grav.y = g.y; grav.init = true; }
+    grav.x += (g.x - grav.x) * 0.1;
+    grav.y += (g.y - grav.y) * 0.1;
+    ax = g.x - grav.x; ay = g.y - grav.y;
+  }
+  spr.vx = clamp(spr.vx - ax * 0.006, -3, 3);   // the ball lags behind the phone
+  spr.vy = clamp(spr.vy - ay * 0.006, -3, 3);
+  const now = performance.now();
+  if (Math.hypot(ax, ay) > 12 && now - lastPeak > 110) { peaks.push(now); lastPeak = now; }
+  peaks = peaks.filter((t) => now - t < 1000);
+  if (!userShaking && !busy && peaks.length >= 3) beginUserShake();
+  if (userShaking && !ptr && now - lastPeak > 450) { userShaking = false; peaks = []; ask('hand'); }
+}
+let motionAsked = false;
+function enableMotion() {
+  if (motionAsked) return;
+  motionAsked = true;
+  const DME = window.DeviceMotionEvent;
+  if (!DME) return;
+  if (typeof DME.requestPermission === 'function') {
+    DME.requestPermission().then((s) => { if (s === 'granted') addEventListener('devicemotion', onMotion); }).catch(() => {});
+  } else {
+    addEventListener('devicemotion', onMotion);
+  }
+}
+if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission !== 'function') enableMotion();
+addEventListener('touchend', enableMotion, { once: true });
+addEventListener('click', enableMotion, { once: true });
+
+/* ─────────────────────────────  bubbles  ───────────────────────────── */
+const bub = Array.from({ length: NB }, () => ({ x: 0, y: 0, r: 0.001, a: 0, vy: 0, life: 0, max: 1, seed: Math.random() * 10 }));
+let bubAcc = 0;
+function spawnBubble() {
+  for (let i = 1; i < NB; i++) {
+    const b = bub[i];
+    if (b.life > 0) continue;
+    b.x = rand(-0.7, 0.7); b.y = rand(-0.85, 0.3); b.r = rand(0.012, 0.045);
+    b.vy = rand(0.12, 0.45) * (0.6 + churn); b.max = b.life = rand(0.8, 2.6);
+    return;
+  }
+}
+function stepBubbles(dt) {
+  bubAcc += dt * (churn * 14 + 0.08);
+  while (bubAcc > 1) { bubAcc -= 1; spawnBubble(); }
+  for (let i = 1; i < NB; i++) {
+    const b = bub[i];
+    if (b.life <= 0) { b.a = 0; continue; }
+    b.life -= dt;
+    b.y += b.vy * dt;
+    b.x += Math.sin(time * 2.2 + b.seed) * 0.05 * dt;
+    b.a = Math.min(1, (b.max - b.life) / 0.25) * clamp(b.life / 0.4, 0, 1);
+    if (Math.hypot(b.x, b.y) > 0.92) b.life = Math.min(b.life, 0.15);
+  }
+  // there is always one bubble stuck up by the rim
+  const s = bub[0];
+  s.x = 0.56 + 0.01 * Math.sin(time * 0.4);
+  s.y = 0.6 + 0.008 * Math.cos(time * 0.33);
+  s.r = 0.035;
+  s.a = (face === 'window' ? 0.75 : 0) * (1 - churn);
+  const arr = windowMat.uniforms.uBub.value;
+  for (let i = 0; i < NB; i++) arr[i].set(bub[i].x, bub[i].y, Math.max(bub[i].r, 0.001), bub[i].a);
+}
+
+/* ─────────────────────────────  frame  ───────────────────────────── */
+const wn = new THREE.Vector3(), toCam = new THREE.Vector3(), v3 = new THREE.Vector3(), buf = new THREE.Vector2();
+let drawW = 1, drawH = 1;
+
+function updateWindow() {
+  const u = windowMat.uniforms;
+  u.uTime.value = time;
+  u.uDepth.value = die.d;
+  u.uRot.value = die.rot + 0.012 * Math.sin(time * 0.53) + 0.008 * Math.sin(time * 1.31);
+  u.uOff.value.set(die.ox + 0.01 * Math.sin(time * 0.37), die.oy + 0.01 * Math.cos(time * 0.29));
+  u.uScale.value = die.s;
+  u.uChurn.value = churn;
+  u.uHas.value = die.has ? 1 : 0;
+  wn.set(0, 0, -1).applyQuaternion(ball.quaternion);
+  toCam.copy(camera.position).sub(ball.position).normalize();
+  const facing = wn.dot(toCam);
+  u.uLight.value = 0.55 + 0.35 * Math.max(0, facing) + 0.5 * Math.max(0, wn.y);
+  interior.visible = facing > -0.35;
+  // the print's key light, in view space
+  capKeyDir.value.copy(LAMP).sub(ball.position).normalize().transformDirection(camera.matrixWorldInverse);
+}
+
+function updateBackground() {
+  v3.copy(ball.position).project(camera);
+  const dist = camera.position.distanceTo(ball.position);
+  const f = drawH / 2 / Math.tan((camera.fov * DEG) / 2);
+  bgMat.uniforms.uBall.value.set((v3.x * 0.5 + 0.5) * drawW, (v3.y * 0.5 + 0.5) * drawH, (R * f) / Math.sqrt(Math.max(1e-3, dist * dist - R * R)));
+  bgMat.uniforms.uTime.value = time;
+  bgMat.uniforms.uAgit.value = Math.min(1, churn * 0.8 + Math.hypot(spr.vx, spr.vy) * 0.3);
+}
+
+function onResize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const t = Math.tan((camera.fov * DEG) / 2), m = Math.min(1, camera.aspect);
+  const fill = camera.aspect >= 1 ? 0.76 : 0.84;   // how much of the short side the ball spans
+  const k = R / (fill * t * m);
+  const d = Math.sqrt(R * R + k * k);
+  camera.position.set(0, Math.sin(CAM_ELEV) * d, Math.cos(CAM_ELEV) * d);
+  camera.lookAt(0, camera.aspect >= 1 ? -0.07 : -0.12, 0);
+  camera.updateProjectionMatrix();
+  renderer.getDrawingBufferSize(buf);
+  drawW = buf.x; drawH = buf.y;
+  bgMat.uniforms.uRes.value.copy(buf);
+  dustMat.uniforms.uScale.value = drawH / 900;
+  dustMat.uniforms.uFocus.value = d;
+}
+addEventListener('resize', onResize);
+onResize();
+
+let last = performance.now(), dustTime = 0, shown = false;
+let perfT = 0, perfN = 0, perfSlow = 0;
+function frame(nowMs) {
+  const raw = (nowMs - last) / 1000;
+  const dt = Math.min(0.05, Math.max(0, raw));
+  last = nowMs;
+  time += dt;
+
+  stepTweens();
+  stepSpring(dt);
+  churn += (churnTarget - churn) * (1 - Math.exp(-dt * (churnTarget > churn ? 5 : 0.9)));
+  composeBall();
+  updateWindow();
+  stepBubbles(dt);
+  updateBackground();
+  dustTime += dt * (1 + 4 * Math.min(1, churn + Math.hypot(spr.vx, spr.vy) * 0.3));
+  dustMat.uniforms.uTime.value = dustTime;
+
+  renderer.clear();
+  renderer.render(bgScene, bgCam);
+  renderer.render(scene, camera);
+  if (!shown) { shown = true; canvas.classList.add('on'); }
+
+  // if the device is struggling, render fewer pixels
+  if (raw < 0.25) {
+    perfT += raw; perfN++;
+    if (perfN === 90) {
+      if (perfT / perfN > 0.024 && dpr > 1) { perfSlow++; dpr = Math.max(1, dpr - 0.5); onResize(); }
+      perfT = 0; perfN = 0;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((t) => { last = t; frame(t); });
+</script>
+</body>
+</html>
