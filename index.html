@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>The Gr8 Ball of Jon</title>
 <meta name="description" content="Ask Jon anything. Then shake.">
 <meta property="og:title" content="The Gr8 Ball of Jon">
@@ -47,21 +47,41 @@
     80% { transform: translate(41px, 33px); } 100% { transform: translate(0, 0); }
   }
   .hint {
-    position: fixed; left: 16px; right: 16px;
+    position: fixed; left: 16px; right: 16px; margin: 0;
     bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(18px, 4.2vh, 44px));
     text-align: center; pointer-events: none;
+  }
+  .ask {
+    display: block; width: min(560px, 100%); margin: 0 auto; padding: 4px 8px 7px;
+    font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500;
+    font-size: clamp(18px, 2.3vw, 24px); letter-spacing: .01em; color: var(--ink); opacity: .85;
+    text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, .95);
+    background: none; border: 0; border-bottom: 1px solid rgba(234, 217, 188, .14); border-radius: 0;
+    outline: none; caret-color: var(--ink); -webkit-appearance: none; appearance: none;
+    pointer-events: auto; cursor: text; user-select: text; -webkit-user-select: text; touch-action: manipulation;
+    transition: border-color .4s ease, opacity .4s ease;
+  }
+  .ask::placeholder { color: var(--ink); opacity: .8; }
+  .ask:hover { border-bottom-color: rgba(234, 217, 188, .3); }
+  .ask:focus { border-bottom-color: rgba(234, 217, 188, .5); opacity: 1; }
+  .ask:focus::placeholder { opacity: .3; }
+  .how {
+    margin-top: 9px; font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 500;
+    font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: var(--dim);
     transition: opacity 1.4s ease, transform 1.4s ease;
   }
-  .hint.gone { opacity: 0; transform: translateY(6px); }
-  .ask {
-    font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500;
-    font-size: clamp(18px, 2.3vw, 24px); letter-spacing: .01em; color: var(--ink); opacity: .8;
-    text-shadow: 0 1px 14px rgba(0, 0, 0, .95);
+  .how.gone { opacity: 0; transform: translateY(6px); }
+  .snd {
+    position: fixed; z-index: 2; width: 44px; height: 44px; padding: 0;
+    top: calc(env(safe-area-inset-top, 0px) + 8px); right: calc(env(safe-area-inset-right, 0px) + 8px);
+    display: grid; place-items: center; background: none; border: 0; border-radius: 50%;
+    color: var(--ink); opacity: .36; cursor: pointer; touch-action: manipulation; transition: opacity .3s ease;
   }
-  .how {
-    margin-top: 8px; font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 500;
-    font-size: 11px; letter-spacing: .34em; text-transform: uppercase; color: var(--dim);
-  }
+  .snd:hover, .snd:focus-visible { opacity: .85; }
+  .snd:focus-visible { outline: 1px solid rgba(234, 217, 188, .45); outline-offset: -6px; }
+  .snd svg { width: 20px; height: 20px; overflow: visible; }
+  .snd .off, .snd[aria-pressed="true"] .on { display: none; }
+  .snd[aria-pressed="true"] .off { display: inline; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .nogl {
     position: fixed; inset: 0; display: none; place-items: center; padding: 24px; text-align: center;
@@ -73,10 +93,18 @@
 <body>
 <canvas id="scene" tabindex="0" aria-label="The Gr8 Ball of Jon. Press space, click or tap to shake."></canvas>
 <div class="grain" aria-hidden="true"></div>
-<div class="hint" id="hint">
-  <div class="ask">Ask Jon anything. Then shake.</div>
-  <div class="how" id="how">Click · drag · or press space</div>
-</div>
+<form class="hint" id="hint" autocomplete="off">
+  <input class="ask" id="q" type="text" maxlength="140" enterkeyhint="go" spellcheck="false" autocapitalize="sentences"
+         placeholder="Ask Jon anything. Then shake." aria-label="Ask Jon a question, then press enter to shake">
+  <div class="how" id="how">Type, then enter · or click · drag · space</div>
+</form>
+<button class="snd" id="snd" type="button" aria-label="Mute sound" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke="none"/>
+    <g class="on"><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></g>
+    <g class="off"><path d="M16 9.5l5 5M21 9.5l-5 5"/></g>
+  </svg>
+</button>
 <div class="sr" aria-live="polite" id="live"></div>
 <div class="nogl" id="nogl"></div>
 <noscript><div class="nogl" style="display:grid">The Gr8 Ball of Jon needs JavaScript.</div></noscript>
@@ -107,7 +135,7 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('scene');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-if (coarse) $('how').textContent = 'Tap · drag · or shake your phone';
+if (coarse) $('how').textContent = 'Type, then go · or tap · drag · shake';
 
 const FONT = '"Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif';
 await Promise.race([
@@ -773,6 +801,234 @@ scene.add(new THREE.Points(dustGeo, dustMat));
   document.querySelector('.grain').style.backgroundImage = `url(${c.toDataURL()})`;
 }
 
+/* ─────────────────────────────  sound  ─────────────────────────────
+   The music is one file, looped: 64 bars cut from "Hushed Swing", made
+   with Suno, joined on the beat. Everything else is made here, live, from
+   brown noise and sine waves. Sloshes fire from the same numbers that move
+   the ball, so what you hear stays locked to what you see. Nothing plays
+   until the first click, tap or key.                                     */
+const MUSIC_URL = 'music.m4a';
+const MUSIC_RATE = 48000;             // the file's sample rate, and
+const MUSIC_LOOP = 3239824 / MUSIC_RATE;   // its exact length: update both when the file changes
+const MUSIC_LEVEL = 0.34;
+const SLOSH_LEVEL = 2.0;
+// The sloshes were balanced against an earlier music loop, whose loudness above 150 Hz
+// (where the sloshes live) measures 0.1024 RMS. Any music file is matched to that
+// before it plays, so swapping in a louder track can't bury them.
+const MUSIC_REF = 0.1024;
+function midLoudness(buf, from, to) {
+  const a = Math.exp((-TAU * 150) / buf.sampleRate);
+  const i0 = Math.floor(from * buf.sampleRate), i1 = Math.min(buf.length, Math.floor(to * buf.sampleRate));
+  let sum = 0, n = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const x = buf.getChannelData(c);
+    let lp = 0;
+    for (let i = i0; i < i1; i++) { lp = (1 - a) * x[i] + a * lp; const h = x[i] - lp; sum += h * h; n++; }
+  }
+  return n ? Math.sqrt(sum / n) : MUSIC_REF;
+}
+
+// One character per way of moving the ball.
+//   ref: how fast counts as "all the way"    wash: the continuous slosh, band-passed between bp[0]–bp[1] Hz
+//   hit: the slap against the wall           body: its "shlup" sweep (Hz), len: how long it rings
+//   thump: low knock    bub: bubble pitch (Hz), n: bubbles per slap, bl: bubble length, rate: bubbles/s at full wash
+const SLOSH = {
+  idle:   { ref: 3,   wash: 0.45, bp: [300, 800],  q: 0.9, hit: 0.5,  body: [350, 900],  len: 0.12, thump: 0.4,  bub: [260, 700],  n: [1, 2], bl: [0.05, 0.1],   rate: 3 },
+  rattle: { ref: 7,   wash: 0.55, bp: [500, 1300], q: 1.1, hit: 0.85, body: [600, 1500], len: 0.07, thump: 0.25, bub: [520, 1250], n: [1, 3], bl: [0.025, 0.05], rate: 9 },
+  swirl:  { ref: 3,   wash: 1.15, bp: [260, 950],  q: 1.6, hit: 0.5,  body: [300, 800],  len: 0.18, thump: 0.15, bub: [300, 750],  n: [1, 2], bl: [0.05, 0.09],  rate: 7 },
+  pump:   { ref: 5.5, wash: 0.5,  bp: [200, 560],  q: 1.0, hit: 1.0,  body: [220, 600],  len: 0.14, thump: 1.0,  bub: [160, 420],  n: [1, 3], bl: [0.08, 0.16],  rate: 5 },
+  twist:  { ref: 5,   wash: 1.0,  bp: [650, 1600], q: 2.2, hit: 0.7,  body: [700, 1700], len: 0.1,  thump: 0.2,  bub: [420, 1000], n: [1, 2], bl: [0.04, 0.07],  rate: 8 },
+  toss:   { ref: 6,   wash: 0.8,  bp: [300, 1100], q: 1.0, hit: 1.1,  body: [250, 900],  len: 0.22, thump: 1.1,  bub: [200, 800],  n: [4, 8], bl: [0.06, 0.15],  rate: 6 },
+  nod:    { ref: 0.7, wash: 0.8,  bp: [240, 600],  q: 1.0, hit: 0.9,  body: [260, 650],  len: 0.2,  thump: 0.6,  bub: [220, 520],  n: [1, 3], bl: [0.08, 0.14],  rate: 3 },
+  hand:   { ref: 3,   wash: 0.8,  bp: [320, 1100], q: 1.2, hit: 0.85, body: [400, 1100], len: 0.11, thump: 0.6,  bub: [300, 900],  n: [1, 3], bl: [0.04, 0.09],  rate: 8 },
+};
+const BLUB = { bub: [170, 380], bl: [0.12, 0.2] };   // the answer floating up
+
+const sound = (() => {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let muted = false;
+  try { muted = localStorage.getItem('gr8-muted') === '1'; } catch (e) { /* private browsing */ }
+  let ctx = null, master, inside, musicBus, duck, washGain, washBP, washPan, brown;
+  let musicStarted = false, style = SLOSH.idle, lvl = 0, bubAcc = 0;
+  const last = {};
+  const bytes = AC ? fetch(MUSIC_URL).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null) : Promise.resolve(null);
+
+  function panner(p) {
+    if (!ctx.createStereoPanner) return ctx.createGain();
+    const n = ctx.createStereoPanner();
+    n.pan.value = clamp(p, -0.9, 0.9);
+    return n;
+  }
+  function build() {
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0;
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -8; limit.knee.value = 6; limit.ratio.value = 8;
+    limit.attack.value = 0.003; limit.release.value = 0.25;
+    master.connect(limit).connect(ctx.destination);
+    musicBus = ctx.createGain();
+    musicBus.gain.value = 0;
+    duck = ctx.createGain();
+    musicBus.connect(duck).connect(master);
+    const sfx = ctx.createGain();
+    sfx.gain.value = SLOSH_LEVEL;
+    sfx.connect(master);
+    // everything sloshing is heard through the plastic: muffled
+    inside = ctx.createBiquadFilter();
+    inside.type = 'lowpass'; inside.frequency.value = 2600; inside.Q.value = 0.5;
+    inside.connect(sfx);
+    // brown noise: the raw material of liquid
+    brown = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const d = brown.getChannelData(0);
+    let b = 0;
+    for (let i = 0; i < d.length; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
+    // the continuous wash, opened up by how fast the ball is moving
+    const src = ctx.createBufferSource();
+    src.buffer = brown; src.loop = true;
+    washBP = ctx.createBiquadFilter();
+    washBP.type = 'bandpass'; washBP.frequency.value = 500; washBP.Q.value = 1;
+    washGain = ctx.createGain();
+    washGain.gain.value = 0;
+    washPan = panner(0);
+    src.connect(washBP).connect(washGain).connect(washPan).connect(inside);
+    src.start();
+  }
+
+  async function startMusic() {
+    if (musicStarted) return;
+    musicStarted = true;
+    try {
+      const ab = await bytes;
+      if (!ab) return;
+      const buf = await new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej));
+      const s = ctx.createBufferSource();
+      s.buffer = buf; s.loop = true;
+      // some decoders keep the AAC encoder's 2112-sample lead-in: skip it if it's there
+      const lead = buf.duration - MUSIC_LOOP > 0.03 ? 2112 / MUSIC_RATE : 0;
+      s.loopStart = lead;
+      s.loopEnd = Math.min(buf.duration, lead + MUSIC_LOOP);
+      const match = clamp(MUSIC_REF / Math.max(1e-4, midLoudness(buf, s.loopStart, s.loopEnd)), 0.2, 1.5);
+      s.connect(musicBus);
+      const t = ctx.currentTime + 0.05;
+      s.start(t, lead);
+      musicBus.gain.setValueAtTime(0, t);
+      musicBus.gain.linearRampToValueAtTime(MUSIC_LEVEL * match, t + 3);
+    } catch (e) { console.warn('music unavailable', e); }
+  }
+
+  function unlock(e) {
+    if (!AC || (e && e.target && e.target.closest && e.target.closest('#snd'))) return;
+    try {
+      if (!ctx) {
+        // play with the ringer switch off too; there's a mute button for that
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+        build();
+      }
+      if (muted) { if (ctx.state === 'running') ctx.suspend(); return; }
+      if (ctx.state !== 'running') ctx.resume();
+      master.gain.setTargetAtTime(1, ctx.currentTime, 0.05);
+      startMusic();
+    } catch (err) { console.warn(err); }
+  }
+  const live = () => ctx && !muted && ctx.state === 'running';
+
+  function setMuted(m) {
+    muted = m;
+    try { localStorage.setItem('gr8-muted', m ? '1' : '0'); } catch (e) { /* private browsing */ }
+    if (!m) { unlock(); return; }
+    if (!ctx) return;
+    master.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
+    setTimeout(() => { if (muted) ctx.suspend(); }, 250);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!ctx || muted) return;
+    if (document.hidden) ctx.suspend(); else ctx.resume();
+  });
+
+  function bubble(t, I, out, shape = style) {
+    const f = rand(shape.bub[0], shape.bub[1]), dur = rand(shape.bl[0], shape.bl[1]);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * rand(1.5, 2.4), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.12 * I), t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(out || inside);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  }
+
+  // the liquid slapping the inside wall
+  function hit(I, pan = 0) {
+    if (!live() || !(I > 0.02)) return;
+    const S = style, t = ctx.currentTime + 0.004;
+    I = Math.min(1.6, I) * S.hit;
+    const out = panner(pan);
+    out.connect(inside);
+    const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = brown;
+    bp.type = 'bandpass'; bp.Q.value = S.q;
+    bp.frequency.setValueAtTime(S.body[1], t);
+    bp.frequency.exponentialRampToValueAtTime(S.body[0], t + S.len);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1.6 * I, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + S.len);
+    src.connect(bp).connect(g).connect(out);
+    src.start(t, Math.random() * 2, S.len + 0.05);
+    if (S.thump) {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.frequency.setValueAtTime(130, t);
+      o.frequency.exponentialRampToValueAtTime(55, t + 0.07);
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.35 * I * S.thump, t + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      o.connect(og).connect(out);
+      o.start(t);
+      o.stop(t + 0.12);
+    }
+    const n = S.n[0] + Math.floor(Math.random() * (S.n[1] - S.n[0] + 1));
+    for (let i = 0; i < n; i++) bubble(t + rand(0.005, 0.07), I * rand(0.5, 1), out);
+  }
+
+  // called every frame with how fast the ball is moving: the continuous wash
+  function drive(speed, x, dt) {
+    if (!live()) return;
+    const S = style;
+    const target = speed < 0.06 ? 0 : clamp(speed / S.ref, 0, 1.2);
+    lvl += (target - lvl) * (1 - Math.exp(-dt * (target > lvl ? 30 : 8)));
+    const now = ctx.currentTime;
+    const set = (param, key, v, tc) => {
+      if (Math.abs((last[key] ?? -1) - v) > 0.003) { param.setTargetAtTime(v, now, tc); last[key] = v; }
+    };
+    set(washGain.gain, 'g', S.wash * 1.1 * lvl * lvl, 0.03);
+    set(washBP.frequency, 'f', S.bp[0] + (S.bp[1] - S.bp[0]) * Math.min(1, lvl), 0.05);
+    set(washBP.Q, 'q', S.q, 0.1);
+    if (washPan.pan) set(washPan.pan, 'p', clamp(x / 0.3, -1, 1) * 0.55, 0.05);
+    set(duck.gain, 'd', 1 - 0.45 * Math.min(1, lvl), 0.12);
+    bubAcc += dt * lvl * S.rate;
+    while (bubAcc > 1) { bubAcc -= 1; bubble(now + Math.random() * 0.03, 0.35 * Math.min(1, lvl)); }
+  }
+
+  function blub() {
+    if (!live()) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 3; i++) bubble(t + 0.15 + i * rand(0.16, 0.28), rand(0.35, 0.55), null, BLUB);
+  }
+
+  return {
+    unlock, setMuted, hit, drive, blub,
+    get muted() { return muted; },
+    style(name) { style = SLOSH[name] || SLOSH.idle; },
+  };
+})();
+
+// Fires once each time k ticks over: the moment the ball changes direction.
+function sloshEdges() {
+  let lastK = null;
+  return (k, I, pan) => { if (lastK !== null && k !== lastK) sound.hit(I, pan); lastK = k; };
+}
+
 /* ─────────────────────────────  motion  ───────────────────────────── */
 let time = 0;
 const tweens = new Set();
@@ -853,41 +1109,52 @@ function runShake(name) {
   const A = (reduceMotion ? 0.35 : 1) * rand(0.85, 1.15);
   const dir = Math.random() < 0.5 ? -1 : 1;
   const ph = rand(0, TAU);
+  const slosh = sloshEdges();
+  sound.style(name);
   let dur, fn, flips = false;
   if (name === 'rattle') {
+    // side to side: a slap at each end of every swing
     const f = rand(4.3, 5.4); dur = rand(0.95, 1.2);
     fn = (t, E) => {
       const w = TAU * f * t;
       shakePos.set(dir * 0.17 * A * Math.sin(w) * E, 0.035 * A * Math.sin(2 * w + ph) * E, 0);
       shakeRot.set(0.05 * A * Math.sin(2 * w + ph) * E, dir * 0.15 * A * Math.sin(w - 0.5) * E, -dir * 0.2 * A * Math.sin(w - 0.8) * E);
+      slosh(Math.floor(w / Math.PI - 0.5), E * A, dir * Math.sign(Math.sin(w)) * 0.6);
     };
     buzz(pulses(f, dur));
   } else if (name === 'swirl') {
+    // in circles: mostly a rolling wash that travels around you, one lap of liquid per turn
     const f = rand(1.8, 2.4); dur = rand(1.15, 1.45);
     fn = (t, E) => {
       const w = dir * TAU * f * t + ph;
       shakePos.set(0.15 * A * Math.cos(w) * E, 0.11 * A * Math.sin(w) * E, 0.04 * A * Math.sin(0.5 * w) * E);
       shakeRot.set(-0.2 * A * Math.sin(w - 0.6) * E, 0.22 * A * Math.cos(w - 0.6) * E, 0.07 * A * Math.sin(w) * E);
+      slosh(Math.floor(f * t), 0.55 * E * A, Math.cos(w) * 0.6);
     };
     buzz(pulses(f * 2, dur));
   } else if (name === 'pump') {
+    // up and down: a deep glug at the bottom of each pump, a lighter one at the top
     const f = rand(3.2, 4.1); dur = rand(0.9, 1.15);
     fn = (t, E) => {
       const w = TAU * f * t;
       shakePos.set(0.025 * A * Math.sin(0.5 * w + ph) * E, 0.16 * A * Math.sin(w) * E, 0.04 * A * Math.cos(w) * E);
       shakeRot.set(0.26 * A * Math.sin(w - 0.8) * E, 0.05 * A * Math.sin(0.5 * w + ph) * E, dir * 0.05 * A * Math.sin(0.5 * w) * E);
+      slosh(Math.floor(w / Math.PI - 0.5), E * A * (Math.sin(w) < 0 ? 1.1 : 0.7), 0);
     };
     buzz(pulses(f, dur));
   } else if (name === 'twist') {
+    // wrist twists: a swish each way
     const f = rand(2.5, 3.2); dur = rand(1.0, 1.25);
     fn = (t, E) => {
       const w = TAU * f * t;
       shakePos.set(0.05 * A * Math.sin(2 * w + ph) * E, 0.03 * A * Math.sin(w + ph) * E, 0);
       shakeRot.set(0.06 * A * Math.sin(w + 1) * E, dir * 0.24 * A * Math.sin(w + 0.9) * E, dir * 0.55 * A * Math.sin(w) * E);
+      slosh(Math.floor(w / Math.PI - 0.5), 0.9 * E * A, dir * Math.sign(Math.sin(w)) * 0.45);
     };
     buzz(pulses(f, dur));
   } else {
-    // toss: flick it up, let it turn all the way over, catch it
+    // toss: flick it up, let it turn all the way over, catch it.
+    // A small slosh on the flick, the big one on the catch, a settle after.
     flips = true; dur = rand(1.25, 1.5);
     const t0 = turn, spin = face === 'eight' ? 3 * Math.PI : TAU, twist = rand(-0.35, 0.35);
     fn = (t, E, u) => {
@@ -896,6 +1163,8 @@ function runShake(name) {
       const dip = Math.sin(Math.PI * clamp((u - 0.84) / 0.16, 0, 1));
       shakePos.set(dir * 0.04 * A * Math.sin(Math.PI * u), 0.24 * A * air - 0.06 * dip, 0.18 * air);
       shakeRot.set(0, twist * Math.sin(Math.PI * u), dir * 0.1 * Math.sin(Math.PI * u));
+      const k = (u >= 0.05) + (u >= 0.86) + (u >= 0.96);
+      slosh(k, [0, 0.45, 1.25, 0.45][k] * A, dir * 0.2);
     };
     buzz([20]);
   }
@@ -910,6 +1179,7 @@ function runShake(name) {
   }).then(() => {
     shakePos.set(0, 0, 0);
     shakeRot.set(0, 0, 0);
+    sound.style('idle');
     if (flips) { turn = wrapTurn(turn); face = 'window'; buzz([25]); }
     spr.vx += rand(-1, 1) * 0.9 * A;
     spr.vy += rand(-0.6, 0.6) * A;
@@ -923,7 +1193,7 @@ function turnTo(target, dur) {
     turn = t0 + (target - t0) * e;
     turnTwist = tw * Math.sin(Math.PI * u);
     turnLift = 0.07 * Math.sin(Math.PI * u);
-  }, easeInOutCubic).then(() => { turn = wrapTurn(turn); turnTwist = 0; turnLift = 0; });
+  }, easeInOutCubic).then(() => { turn = wrapTurn(turn); turnTwist = 0; turnLift = 0; sound.hit(0.3, 0); });
 }
 
 let sinking = null;
@@ -952,6 +1222,7 @@ function riseDie() {
   const fx = Math.cos(a1) * r1, fy = Math.sin(a1) * r1 + 0.01;
   const dur = rand(1.9, 2.7), wob = rand(0.05, 0.12), wf = rand(5, 9), bendK = rand(-0.3, 0.3);
   Object.assign(die, { d: 1, rot: sr, ox: sx, oy: sy, s: 0.8 });
+  sound.blub();
   return tween(dur, (_, u) => {
     const k = easeOutCubic(u);
     die.d = Math.pow(1 - u, 1.6) + 0.03 * Math.sin(Math.PI * clamp((u - 0.8) / 0.2, 0, 1));
@@ -964,16 +1235,21 @@ function riseDie() {
 }
 
 async function nod() {
+  sound.style('nod');
   for (let i = 0; i < 2; i++) {
     await wait(i === 0 ? 0.8 : 0.55);   // the pause
-    await tween(0.75, (_, u) => {        // the nod
+    const slosh = sloshEdges();
+    await tween(0.75, (_, u) => {        // the nod: liquid hits the front as it dips, settles as it comes back
       const k = u < 0.32 ? easeOutCubic(u / 0.32) : 1 - easeInOutCubic((u - 0.32) / 0.68);
       actRot.x = 0.2 * k;
       actPos.y = -0.035 * k;
+      const e = (u >= 0.3) + (u >= 0.9);
+      slosh(e, e === 1 ? 0.9 : 0.4, 0);
     });
   }
   actRot.set(0, 0, 0);
   actPos.set(0, 0, 0);
+  sound.style('idle');
 }
 
 /* ─────────────────────────────  answers  ─────────────────────────────
@@ -996,9 +1272,10 @@ function nextAnswer() {
   return JONISMS[i];
 }
 
-const hint = $('hint');
+// the question box stays; only the small how-to line under it fades after the first go
+const how = $('how');
 let hintGone = false;
-function hideHint() { if (!hintGone) { hintGone = true; hint.classList.add('gone'); } }
+function hideHint() { if (!hintGone) { hintGone = true; how.classList.add('gone'); } }
 
 async function ask(source) {
   if (busy) return;
@@ -1009,6 +1286,7 @@ async function ask(source) {
 
 async function reveal(source) {
   hideHint();
+  if (source === 'hand') sound.style('idle');
   const ans = nextAnswer();
   churnTarget = 1;
   const sunk = sinkDie();
@@ -1054,6 +1332,7 @@ function worldPerPx() {
 let userShaking = false;
 function beginUserShake() {
   userShaking = true;
+  sound.style('hand');
   hideHint();
   churnTarget = 1;
   sinkDie();
@@ -1074,7 +1353,11 @@ canvas.addEventListener('pointermove', (e) => {
   const vx = (e.clientX - ptr.lx) / dt, vy = (e.clientY - ptr.ly) / dt;
   const thr = Math.min(innerWidth, innerHeight) * 1.2;   // px/s that counts as a real shake
   if ((Math.sign(vx) !== Math.sign(ptr.vx) && Math.abs(ptr.vx) > thr) ||
-      (Math.sign(vy) !== Math.sign(ptr.vy) && Math.abs(ptr.vy) > thr)) ptr.revs.push(now);
+      (Math.sign(vy) !== Math.sign(ptr.vy) && Math.abs(ptr.vy) > thr)) {
+    ptr.revs.push(now);
+    // your hand changed direction: so does the liquid
+    sound.hit(clamp(Math.max(Math.abs(ptr.vx), Math.abs(ptr.vy)) / (thr * 2.5), 0.25, 1.1), clamp((e.clientX / innerWidth) * 2 - 1, -1, 1) * 0.6);
+  }
   ptr.revs = ptr.revs.filter((t) => now - t < 1200);
   ptr.vx = ptr.vx * 0.5 + vx * 0.5;
   ptr.vy = ptr.vy * 0.5 + vy * 0.5;
@@ -1101,13 +1384,37 @@ canvas.addEventListener('pointerup', (e) => releasePointer(e, false));
 canvas.addEventListener('pointercancel', (e) => releasePointer(e, true));
 
 addEventListener('keydown', (e) => {
+  if (e.target === qIn || (e.target.closest && e.target.closest('button'))) return;   // typing, or on the mute button
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); ask('key'); }
   else if (/^Digit[1-9]$/.test(e.code)) {           // facilitator: queue a specific Jon-ism
     const i = Number(e.code.slice(5)) - 1;
     if (i < JONISMS.length) forced = i;
   } else if (e.key === 'r' || e.key === 'R' || e.key === 'Escape') turnBack();
+  else if (e.key === 'm' || e.key === 'M') toggleMute();
 });
+
+// The question box. Enter shakes the ball; the question stays up with the answer.
+// Click it again and it's selected, so you can just type the next one.
+const qIn = $('q');
+$('hint').addEventListener('submit', (e) => {
+  e.preventDefault();
+  sound.unlock();
+  qIn.blur();
+  ask('key');
+});
+qIn.addEventListener('focus', () => { if (qIn.value) setTimeout(() => qIn.select(), 0); });
+qIn.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { qIn.blur(); canvas.focus({ preventScroll: true }); }
+});
+
+// Sound: starts with the first click, tap or key. M or the corner button mutes it.
+const sndBtn = $('snd');
+function showMute() { sndBtn.setAttribute('aria-pressed', String(sound.muted)); }
+function toggleMute() { sound.setMuted(!sound.muted); showMute(); }
+sndBtn.addEventListener('click', toggleMute);
+showMute();
+for (const ev of ['pointerdown', 'touchend', 'keydown', 'click']) addEventListener(ev, sound.unlock, { capture: true, passive: true });
 
 // Shake the actual phone. iOS asks permission, and only from a tap.
 let peaks = [], lastPeak = 0;
@@ -1127,7 +1434,10 @@ function onMotion(e) {
   spr.vx = clamp(spr.vx - ax * 0.006, -3, 3);   // the ball lags behind the phone
   spr.vy = clamp(spr.vy - ay * 0.006, -3, 3);
   const now = performance.now();
-  if (Math.hypot(ax, ay) > 12 && now - lastPeak > 110) { peaks.push(now); lastPeak = now; }
+  if (Math.hypot(ax, ay) > 12 && now - lastPeak > 110) {
+    peaks.push(now); lastPeak = now;
+    sound.hit(clamp(Math.hypot(ax, ay) / 25, 0.3, 1.2), clamp(-ax / 15, -1, 1) * 0.5);
+  }
   peaks = peaks.filter((t) => now - t < 1000);
   if (!userShaking && !busy && peaks.length >= 3) beginUserShake();
   if (userShaking && !ptr && now - lastPeak > 450) { userShaking = false; peaks = []; ask('hand'); }
@@ -1234,6 +1544,21 @@ function onResize() {
 addEventListener('resize', onResize);
 onResize();
 
+// how fast the ball is moving, every frame, sets the level of the continuous slosh
+const lastPose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), ok: false };
+function listen(dt) {
+  if (dt <= 0) return;
+  let s = 0;
+  if (lastPose.ok) {
+    const dq = 2 * Math.acos(Math.min(1, Math.abs(ball.quaternion.dot(lastPose.q))));
+    s = (ball.position.distanceTo(lastPose.p) + 0.35 * dq) / dt;
+  }
+  lastPose.p.copy(ball.position);
+  lastPose.q.copy(ball.quaternion);
+  lastPose.ok = true;
+  sound.drive(s, ball.position.x, dt);
+}
+
 let last = performance.now(), dustTime = 0, shown = false;
 let perfT = 0, perfN = 0, perfSlow = 0;
 function frame(nowMs) {
@@ -1246,6 +1571,7 @@ function frame(nowMs) {
   stepSpring(dt);
   churn += (churnTarget - churn) * (1 - Math.exp(-dt * (churnTarget > churn ? 5 : 0.9)));
   composeBall();
+  listen(dt);
   updateWindow();
   stepBubbles(dt);
   updateBackground();
